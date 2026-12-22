@@ -1,0 +1,2325 @@
+```html
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#080d17" />
+  <title>SHREDLINE — Alpine Snowboarding Telemetry & Crew Radar</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet Topographic Map CSS & UMD JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Firebase Compat SDKs (Non-blocking, graceful fallback if offline/sandboxed) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+  <script>
+    if (typeof tailwind !== 'undefined') {
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              alpine: {
+                bg: '#080d17',
+                card: '#0f172a',
+                border: '#1e293b',
+                cyan: '#38bdf8',
+                orange: '#f97316',
+                emerald: '#22c55e',
+                danger: '#f43f5e'
+              }
+            }
+          }
+        }
+      };
+    }
+  </script>
+
+  <style>
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #080d17;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      min-height: 100dvh;
+      overscroll-behavior-y: none;
+      overflow-x: hidden;
+    }
+
+    body {
+      padding-top: var(--sat);
+      padding-bottom: calc(78px + var(--sab));
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Leaflet Dark Alpine Customization */
+    .leaflet-container {
+      background: #0b1324 !important;
+      font-family: inherit !important;
+    }
+    .leaflet-control-attribution {
+      background: rgba(8, 13, 23, 0.8) !important;
+      color: #94a3b8 !important;
+      font-size: 9px !important;
+    }
+    .leaflet-control-attribution a {
+      color: #38bdf8 !important;
+    }
+    .leaflet-control-zoom a {
+      background-color: #0f172a !important;
+      color: #f8fafc !important;
+      border-color: #334155 !important;
+      width: 38px !important;
+      height: 38px !important;
+      line-height: 36px !important;
+      font-size: 18px !important;
+    }
+    .leaflet-popup-content-wrapper {
+      background: #0f172a !important;
+      color: #f8fafc !important;
+      border: 1px solid #334155 !important;
+      border-radius: 14px !important;
+    }
+    .leaflet-popup-tip {
+      background: #0f172a !important;
+    }
+
+    @keyframes pulseRing {
+      0% { transform: scale(0.85); opacity: 0.9; }
+      70% { transform: scale(2.3); opacity: 0; }
+      100% { transform: scale(2.3); opacity: 0; }
+    }
+    .gps-ping-ring {
+      animation: pulseRing 2s infinite ease-out;
+    }
+
+    @keyframes sosStrobe {
+      0%, 49% { background-color: #f43f5e; color: #ffffff; }
+      50%, 100% { background-color: #ffffff; color: #080d17; }
+    }
+    .sos-flashing {
+      animation: sosStrobe 0.55s infinite;
+    }
+  </style>
+</head>
+<body class="flex flex-col select-none">
+
+  <!-- ==================== TOP STICKY HEADER ==================== -->
+  <header class="sticky top-0 z-40 bg-[#080d17]/95 backdrop-blur-md border-b border-slate-800 px-3.5 py-2.5 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shrink-0 shadow-lg shadow-sky-500/20">
+        <!-- Inline Mountain SVG -->
+        <svg class="w-5 h-5 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m8 3 4 8 5-5 5 15H2L8 3z"/>
+          <path d="M4.14 15.08c2.62-1.57 5.24-1.43 7.86.42 2.74 1.94 5.49 2 8.23.19"/>
+        </svg>
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5">
+          <span class="font-black tracking-wider text-sm sm:text-base text-white">SHREDLINE</span>
+          <span id="simHeaderBadge" class="hidden px-1.5 py-0.5 text-[10px] font-black uppercase rounded bg-orange-500/20 text-orange-400 border border-orange-500/40">SIM</span>
+          <button onclick="switchTab('crew')" class="px-2 py-0.5 text-[10px] font-black uppercase rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 flex items-center gap-1 active:scale-95 transition">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span id="headerCrewCountText">5 LIVE</span>
+          </button>
+        </div>
+        <div class="flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
+          <span id="gpsDot" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+          <span id="gpsStatusLabel" class="truncate">Standby • Ready to Ride</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="unitBtn" onclick="toggleUnits()" class="h-10 px-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-extrabold text-sky-400 active:scale-95 transition">
+        MPH / FT
+      </button>
+      <button onclick="openInstallModal()" class="h-10 px-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-extrabold text-slate-200 flex items-center gap-1 active:scale-95 transition" title="Install on Phone">
+        <svg class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>
+        </svg>
+        <span class="hidden sm:inline">Install</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- FLOATING TOAST MESSAGE -->
+  <div id="toastBox" class="fixed top-16 left-3 right-3 z-50 pointer-events-none opacity-0 -translate-y-2 transition-all duration-200">
+    <div class="mx-auto max-w-md bg-slate-900/95 border border-sky-500/60 text-white px-4 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm font-bold">
+      <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
+      <span id="toastText">Ready</span>
+    </div>
+  </div>
+
+  <!-- ==================== MAIN VIEWPORT ==================== -->
+  <main class="flex-1 w-full max-w-lg mx-auto px-3 pt-3 pb-4">
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: LIVE RIDE COCKPIT                                            -->
+    <!-- =================================================================== -->
+    <section id="view-live" class="space-y-3">
+
+      <!-- Ride State & Simulator Bar -->
+      <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-2.5 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 pl-1">
+          <span id="rideStatePill" class="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5">
+            <span id="rideStateDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+            <span id="rideStateText">IDLE / LODGE</span>
+          </span>
+          <span id="activeRunNum" class="text-xs font-extrabold text-slate-400">Run #1</span>
+        </div>
+
+        <button id="simRunBtn" onclick="toggleSimulation()" class="h-10 px-3 rounded-xl bg-orange-500/15 border border-orange-500/50 text-orange-400 text-xs font-black flex items-center gap-1.5 active:scale-95 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="5 3 19 12 5 21 5 3"/>
+          </svg>
+          <span id="simRunBtnText">Simulate Run</span>
+        </button>
+      </div>
+
+      <!-- Primary Speedometer & Slope Pitch Card -->
+      <div class="bg-gradient-to-b from-[#132038] to-[#0f172a] border border-slate-800 rounded-3xl p-4 shadow-xl">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">Current Speed</div>
+            <div class="flex items-baseline gap-2 mt-0.5">
+              <span id="speedBigVal" class="font-mono font-black text-6xl sm:text-7xl tracking-tight text-white tabular-nums">0.0</span>
+              <span id="speedBigUnit" class="text-lg font-black text-sky-400">MPH</span>
+            </div>
+          </div>
+
+          <div class="flex flex-col items-end">
+            <div id="trailRatingPill" class="px-2.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 text-[11px] font-black tracking-wide flex items-center gap-1.5">
+              <span id="trailRatingShape" class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>
+              <span id="trailRatingText">GREEN CIRCLE</span>
+            </div>
+            <div class="mt-2.5 text-right">
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Slope Pitch</div>
+              <div class="font-mono font-black text-2xl text-orange-400 tabular-nums">
+                <span id="pitchDegVal">0</span>° <span class="text-xs text-slate-400 font-bold">(<span id="pitchPctVal">0</span>%)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Speedometer Bar -->
+        <div class="mt-3">
+          <div class="h-2.5 w-full bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+            <div id="speedBarFill" class="h-full bg-gradient-to-r from-sky-400 via-orange-400 to-rose-500 rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
+          <div class="flex justify-between text-[11px] font-bold text-slate-400 mt-1.5 tabular-nums">
+            <span>MAX: <strong id="maxSpeedVal" class="text-white">0.0</strong> <span class="u-spd">mph</span></span>
+            <span>AVG: <strong id="avgSpeedVal" class="text-white">0.0</strong> <span class="u-spd">mph</span></span>
+            <span>HDG: <strong id="headingVal" class="text-sky-400">0° N</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4-Card Telemetry Grid -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <!-- Altitude -->
+        <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5">
+          <div class="flex items-center justify-between text-slate-400 text-[11px] font-extrabold uppercase tracking-wider">
+            <span>Altitude</span>
+            <svg class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>
+          </div>
+          <div class="mt-1 font-mono font-black text-2xl text-white tabular-nums">
+            <span id="altVal">5,889</span> <span class="u-alt text-xs font-bold text-slate-400">ft</span>
+          </div>
+          <div class="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+            Peak: <strong id="peakAltVal" class="text-slate-200">5,889 ft</strong>
+          </div>
+        </div>
+
+        <!-- Vertical Drop -->
+        <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5">
+          <div class="flex items-center justify-between text-slate-400 text-[11px] font-extrabold uppercase tracking-wider">
+            <span>Total Vert</span>
+            <svg class="w-4 h-4 text-orange-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="22 17 13.5 8.5 8.5 13.5 2 7"/><polyline points="16 17 22 17 22 11"/></svg>
+          </div>
+          <div class="mt-1 font-mono font-black text-2xl text-orange-400 tabular-nums">
+            <span id="totalVertVal">0</span> <span class="u-alt text-xs font-bold text-slate-400">ft</span>
+          </div>
+          <div class="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+            This Run: <strong id="runVertVal" class="text-slate-200">0</strong> <span class="u-alt">ft</span>
+          </div>
+        </div>
+
+        <!-- Distance -->
+        <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5">
+          <div class="flex items-center justify-between text-slate-400 text-[11px] font-extrabold uppercase tracking-wider">
+            <span>Distance</span>
+            <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>
+          </div>
+          <div class="mt-1 font-mono font-black text-2xl text-white tabular-nums">
+            <span id="distVal">0.00</span> <span class="u-dist text-xs font-bold text-slate-400">mi</span>
+          </div>
+          <div class="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+            Runs Logged: <strong id="runsLoggedCount" class="text-emerald-400">0</strong>
+          </div>
+        </div>
+
+        <!-- Active Ride Time -->
+        <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5">
+          <div class="flex items-center justify-between text-slate-400 text-[11px] font-extrabold uppercase tracking-wider">
+            <span>Ride Time</span>
+            <svg class="w-4 h-4 text-purple-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </div>
+          <div id="rideTimeVal" class="mt-1 font-mono font-black text-2xl text-white tabular-nums">00:00:00</div>
+          <div class="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+            Lift/Idle: <strong id="liftTimeVal" class="text-slate-200">00:00</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mini-Map Preview Card -->
+      <div class="bg-[#0f172a] border border-slate-800 rounded-2xl overflow-hidden">
+        <div class="px-3.5 py-2 border-b border-slate-800 flex items-center justify-between">
+          <div class="flex items-center gap-2 text-xs font-extrabold text-slate-200 truncate">
+            <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
+            <span id="miniMapTitle" class="truncate">Mt. Spokane • Live Trail & Crew</span>
+          </div>
+          <button onclick="switchTab('map')" class="text-xs font-black text-sky-400 px-2 py-1 rounded-lg active:bg-slate-800 shrink-0">
+            Expand Map →
+          </button>
+        </div>
+        <div id="miniMapContainer" class="h-36 w-full relative z-10 bg-slate-950 flex items-center justify-center text-xs text-slate-500">
+          Loading Mountain Topo...
+        </div>
+      </div>
+
+      <!-- Glove-Friendly Primary Action Buttons -->
+      <div class="grid grid-cols-12 gap-2.5 pt-0.5">
+        <button id="startStopBtn" onclick="toggleRideTracking()" class="col-span-8 h-16 rounded-2xl bg-gradient-to-r from-sky-400 to-blue-500 text-slate-950 font-black text-base sm:text-lg tracking-wide shadow-lg shadow-sky-500/25 flex items-center justify-center gap-2 active:scale-[0.98] transition">
+          <svg class="w-6 h-6 fill-slate-950" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <span>START RIDE</span>
+        </button>
+
+        <button onclick="manualSplitRun()" class="col-span-4 h-16 rounded-2xl bg-[#0f172a] border-2 border-slate-700 text-white font-black text-xs uppercase tracking-wider flex flex-col items-center justify-center gap-1 active:scale-[0.98] transition">
+          <svg class="w-5 h-5 text-orange-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>
+          <span>Log Run</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: FULL INTERACTIVE TOPOGRAPHIC TRAIL MAP                       -->
+    <!-- =================================================================== -->
+    <section id="view-map" class="hidden space-y-3">
+
+      <!-- Mountain Preset & Layer Controls -->
+      <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3 space-y-2.5">
+        <div class="flex items-center gap-2">
+          <label for="resortDropdown" class="text-xs font-black uppercase tracking-wider text-slate-400 shrink-0">Resort:</label>
+          <select id="resortDropdown" onchange="handleResortChange(this.value)" class="w-full h-11 px-3 rounded-xl bg-slate-950 border border-slate-700 text-xs sm:text-sm font-extrabold text-white focus:outline-none focus:border-sky-400">
+            <option value="mt_spokane">🏔️ Mt. Spokane, WA (5,889 ft)</option>
+            <option value="schweitzer">🏔️ Schweitzer, ID (6,400 ft)</option>
+            <option value="49_north">🏔️ 49° North, WA (5,774 ft)</option>
+            <option value="silver_mtn">🏔️ Silver Mountain, ID (6,297 ft)</option>
+            <option value="lookout_pass">🏔️ Lookout Pass, ID/MT (6,150 ft)</option>
+            <option value="jackson_hole">🏔️ Jackson Hole, WY (10,450 ft)</option>
+            <option value="whistler">🏔️ Whistler Blackcomb, BC (7,494 ft)</option>
+            <option value="live_gps">📍 My Live Phone GPS</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-4 gap-1.5">
+          <button onclick="switchMapTiles('topo')" id="tileBtn-topo" class="h-10 rounded-xl bg-sky-500/20 border border-sky-400 text-sky-300 text-[11px] font-black transition">
+            Topo
+          </button>
+          <button onclick="switchMapTiles('street')" id="tileBtn-street" class="h-10 rounded-xl bg-slate-950 border border-slate-700 text-slate-300 text-[11px] font-bold transition">
+            Terrain
+          </button>
+          <button onclick="switchMapTiles('satellite')" id="tileBtn-satellite" class="h-10 rounded-xl bg-slate-950 border border-slate-700 text-slate-300 text-[11px] font-bold transition">
+            Satellite
+          </button>
+          <button onclick="centerMapOnMe()" class="h-10 rounded-xl bg-slate-950 border border-slate-700 text-orange-400 text-[11px] font-black transition">
+            Center
+          </button>
+        </div>
+      </div>
+
+      <!-- Full Map Viewport -->
+      <div class="relative rounded-3xl overflow-hidden border border-slate-800 shadow-2xl">
+        <div id="fullMapContainer" class="h-[52vh] min-h-[330px] w-full relative z-10 bg-slate-950"></div>
+
+        <!-- Active Rider Bearing Overlay Banner -->
+        <div id="bearingOverlayBanner" class="hidden absolute top-3 left-3 right-3 z-20 bg-[#080d17]/95 backdrop-blur-md border border-emerald-400/70 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-xl">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="w-3 h-3 rounded-full bg-emerald-400 animate-ping shrink-0"></span>
+            <div class="min-w-0">
+              <div class="text-[10px] font-black uppercase tracking-wider text-emerald-400">Tracking Crew Member</div>
+              <div id="bearingOverlayText" class="text-xs font-black text-white truncate">Maya K. • 0.25 mi SE (-320 ft)</div>
+            </div>
+          </div>
+          <button onclick="stopTrackingCrewMember()" class="h-8 px-2.5 rounded-xl bg-slate-800 text-slate-200 text-xs font-extrabold shrink-0">
+            Clear
+          </button>
+        </div>
+
+        <!-- Map Legend -->
+        <div class="absolute bottom-3 left-3 z-20 bg-[#080d17]/90 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 py-2 text-[10px] font-bold">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span class="flex items-center gap-1 text-sky-400"><span class="w-2 h-2 rounded-full bg-sky-400"></span> Cruise</span>
+            <span class="flex items-center gap-1 text-orange-400"><span class="w-2 h-2 rounded-full bg-orange-400"></span> Fast</span>
+            <span class="flex items-center gap-1 text-rose-500"><span class="w-2 h-2 rounded-full bg-rose-500"></span> Steep</span>
+            <span class="flex items-center gap-1 text-purple-400"><span class="w-2 h-2 rounded-full bg-purple-400"></span> Lift</span>
+            <span class="flex items-center gap-1 text-emerald-400"><span class="w-2 h-2 rounded-full border border-emerald-400 bg-slate-900"></span> Crew</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- GPS Coordinate & Accuracy Footer -->
+      <div class="bg-[#0f172a] border border-slate-800 rounded-2xl px-4 py-3 flex items-center justify-between text-xs">
+        <div class="truncate">
+          <span class="text-slate-400 font-bold">GPS:</span>
+          <span id="mapCoordText" class="font-mono font-extrabold text-white ml-1">47.9214° N, 117.0968° W</span>
+        </div>
+        <span id="mapAccBadge" class="px-2 py-0.5 rounded bg-slate-800 text-sky-400 font-mono font-extrabold shrink-0">±5m</span>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: REAL-TIME MULTI-USER CREW RADAR                              -->
+    <!-- =================================================================== -->
+    <section id="view-crew" class="hidden space-y-3">
+
+      <!-- Channel & Rider Profile Control Card -->
+      <div class="bg-gradient-to-br from-[#132038] to-[#0f172a] border border-slate-800 rounded-3xl p-4 space-y-3.5">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 class="text-base font-black text-white">Live Crew Radar</h2>
+              <span id="syncModeBadge" class="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black uppercase">CHANNEL LIVE</span>
+            </div>
+            <p class="text-xs text-slate-400 mt-0.5">Share channel code to see friends on the mountain</p>
+          </div>
+
+          <!-- Ghost Mode Privacy Toggle -->
+          <button id="ghostModeBtn" onclick="toggleGhostMode()" class="h-11 px-3 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xs font-black flex items-center gap-1.5 active:scale-95 transition shrink-0">
+            <span id="ghostDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span id="ghostBtnText">Visible</span>
+          </button>
+        </div>
+
+        <!-- Rider Name & Channel Join/Create -->
+        <div class="grid grid-cols-12 gap-2">
+          <div class="col-span-6">
+            <label class="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1">Your Rider Name</label>
+            <input id="myRiderNameInput" type="text" maxlength="16" value="You (Boarder)" onchange="saveCrewProfile()" class="w-full h-11 px-3 rounded-xl bg-slate-950 border border-slate-700 text-xs sm:text-sm font-extrabold text-white focus:outline-none focus:border-sky-400" />
+          </div>
+          <div class="col-span-6">
+            <label class="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1">Channel Code</label>
+            <div class="flex gap-1.5">
+              <input id="channelCodeInput" type="text" maxlength="14" value="SPOKANE-1" class="w-full h-11 px-2.5 rounded-xl bg-slate-950 border border-slate-700 font-mono text-xs font-black uppercase text-orange-400 focus:outline-none focus:border-orange-400" />
+              <button onclick="joinCrewChannel()" class="h-11 px-3 rounded-xl bg-sky-400 text-slate-950 font-black text-xs shrink-0 active:scale-95 transition">
+                Join
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- One-Tap Crew Check-In Pings -->
+        <div>
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1.5">Broadcast Check-In Ping</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button onclick="broadcastCrewPing('Meet at Base Lodge ☕')" class="h-10 px-2.5 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 text-left text-xs font-extrabold text-slate-200 flex items-center gap-1.5 active:scale-95 transition">
+              <span>☕</span> <span class="truncate">Meet at Base Lodge</span>
+            </button>
+            <button onclick="broadcastCrewPing('Heading Up Lift 🚡')" class="h-10 px-2.5 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 text-left text-xs font-extrabold text-slate-200 flex items-center gap-1.5 active:scale-95 transition">
+              <span>🚡</span> <span class="truncate">Heading Up Lift</span>
+            </button>
+            <button onclick="broadcastCrewPing('Powder Stash Here! ❄️')" class="h-10 px-2.5 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 text-left text-xs font-extrabold text-sky-300 flex items-center gap-1.5 active:scale-95 transition">
+              <span>❄️</span> <span class="truncate">Powder Stash Here!</span>
+            </button>
+            <button onclick="broadcastCrewPing('Wait Up — Regrouping ✋')" class="h-10 px-2.5 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 text-left text-xs font-extrabold text-orange-300 flex items-center gap-1.5 active:scale-95 transition">
+              <span>✋</span> <span class="truncate">Wait Up / Regroup</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Recent Crew Ping Feed -->
+        <div id="crewPingFeedBox" class="bg-slate-950/90 border border-slate-800/90 rounded-2xl p-2.5 space-y-1.5">
+          <div class="text-[10px] font-black uppercase tracking-wider text-slate-400">Live Channel Radio</div>
+          <div id="crewPingFeedList" class="space-y-1 text-xs text-slate-300 max-h-24 overflow-y-auto">
+            <div class="text-slate-400"><strong class="text-emerald-400">Maya K.:</strong> Carving down Northwest Express! 🏂</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Roster Header & Demo Crew Toggle -->
+      <div class="flex items-center justify-between px-1">
+        <div class="text-xs font-black uppercase tracking-wider text-slate-300">
+          Riders on Mountain (<span id="rosterCountLabel" class="text-emerald-400">4</span>)
+        </div>
+        <button onclick="toggleDemoCrew()" class="h-9 px-3 rounded-xl bg-orange-500/15 border border-orange-500/40 text-orange-300 text-[11px] font-black active:scale-95 transition">
+          <span id="demoCrewBtnLabel">Demo Riders: ON</span>
+        </button>
+      </div>
+
+      <!-- Crew Roster Cards -->
+      <div id="crewCardsContainer" class="space-y-2.5"></div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 4: RUN LOGBOOK & GPX EXPORT                                     -->
+    <!-- =================================================================== -->
+    <section id="view-runs" class="hidden space-y-3">
+
+      <!-- Session Summary Banner -->
+      <div class="bg-[#0f172a] border border-slate-800 rounded-3xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-black text-white">Session Run Logbook</h2>
+            <p id="sessionDateText" class="text-xs text-slate-400">Offline Storage Active</p>
+          </div>
+          <button onclick="downloadGPXFile()" class="h-11 px-3.5 rounded-xl bg-sky-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-lg shadow-sky-500/20 active:scale-95 transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+            <span>Export GPX</span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800 text-center">
+          <div>
+            <div class="text-[10px] font-extrabold uppercase text-slate-400">Total Runs</div>
+            <div id="logTotalRuns" class="font-mono font-black text-lg text-white">0</div>
+          </div>
+          <div>
+            <div class="text-[10px] font-extrabold uppercase text-slate-400">Session Vert</div>
+            <div id="logTotalVert" class="font-mono font-black text-lg text-orange-400">0 ft</div>
+          </div>
+          <div>
+            <div class="text-[10px] font-extrabold uppercase text-slate-400">Top Speed</div>
+            <div id="logTopSpeed" class="font-mono font-black text-lg text-sky-400">0.0 mph</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Run History List -->
+      <div id="runsListContainer" class="space-y-2.5"></div>
+
+      <!-- Clear Logs Control -->
+      <div class="pt-2">
+        <button onclick="showClearPrompt()" class="w-full h-11 rounded-2xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-rose-400 text-xs font-extrabold transition">
+          Reset Session & Clear Logged Runs
+        </button>
+        <div id="clearPromptBox" class="hidden mt-2 bg-rose-950/50 border border-rose-500/50 rounded-2xl p-3 flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-rose-200">Delete all logged runs?</span>
+          <div class="flex gap-2">
+            <button onclick="hideClearPrompt()" class="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-bold text-white">Cancel</button>
+            <button onclick="clearAllRuns()" class="px-3 py-1.5 rounded-xl bg-rose-500 text-xs font-black text-white">Delete</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 5: MOUNTAIN WEATHER, WIND & SAFETY BEACON                       -->
+    <!-- =================================================================== -->
+    <section id="view-mtn" class="hidden space-y-3">
+
+      <!-- Mountain Weather & Wind Telemetry -->
+      <div class="bg-[#0f172a] border border-slate-800 rounded-3xl p-4 space-y-3.5">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-[10px] font-black uppercase tracking-wider text-sky-400">Live Alpine Weather</div>
+            <h2 id="wxResortTitle" class="text-base font-black text-white">Mt. Spokane, WA</h2>
+            <p id="wxStatusSubtitle" class="text-xs text-slate-400">Syncing mountain telemetry...</p>
+          </div>
+          <button onclick="loadMountainWeather()" class="h-10 w-10 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center text-sky-400 active:scale-95 transition" title="Refresh Weather">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          </button>
+        </div>
+
+        <!-- Temp & Wind Grid -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-3">
+            <div class="text-[10px] font-extrabold uppercase text-slate-400">Ridge Wind</div>
+            <div class="font-mono font-black text-2xl text-white mt-0.5 tabular-nums">
+              <span id="wxWindSpd">12</span> <span id="wxWindUnit" class="text-xs text-sky-400">mph</span>
+            </div>
+            <div class="text-[11px] text-slate-400 mt-0.5">
+              Gusts: <strong id="wxWindGust" class="text-orange-400">19 mph</strong> • <strong id="wxWindDir" class="text-slate-200">SW</strong>
+            </div>
+          </div>
+
+          <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-3">
+            <div class="text-[10px] font-extrabold uppercase text-slate-400">Summit Temp</div>
+            <div id="wxTemp" class="font-mono font-black text-2xl text-white mt-0.5 tabular-nums">24°F</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">
+              Wind Chill: <strong id="wxFeelsLike" class="text-sky-300">14°F</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Snowfall, Base Depth & Freezing Level -->
+        <div class="grid grid-cols-3 gap-2">
+          <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-2.5 text-center">
+            <div class="text-[10px] font-extrabold uppercase text-slate-400">Snowfall</div>
+            <div id="wxSnowfall" class="font-mono font-black text-sm sm:text-base text-sky-400 mt-0.5">4.5 in</div>
+          </div>
+          <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-2.5 text-center">
+            <div class="text-[10px] font-extrabold uppercase text-slate-400">Snow Depth</div>
+            <div id="wxSnowDepth" class="font-mono font-black text-sm sm:text-base text-white mt-0.5">68 in</div>
+          </div>
+          <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-2.5 text-center">
+            <div class="text-[10px] font-extrabold uppercase text-slate-400">Freeze Lvl</div>
+            <div id="wxFreezeLvl" class="font-mono font-black text-sm sm:text-base text-emerald-400 mt-0.5">3,400 ft</div>
+          </div>
+        </div>
+
+        <!-- Avalanche & Terrain Advisory -->
+        <div class="bg-orange-500/10 border border-orange-500/40 rounded-2xl p-3 flex items-start gap-2.5">
+          <svg class="w-5 h-5 text-orange-400 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" x2="12" y1="9" y2="13"/><line x1="12" x2="12.01" y1="17" y2="17"/></svg>
+          <div class="text-xs leading-relaxed text-slate-200">
+            <strong class="text-orange-300 block mb-0.5">Alpine Pitch & Wind Advisory</strong>
+            <span id="wxAdvisoryText">Slopes between 30° and 45° are prime avalanche terrain. Always carry a beacon, shovel, probe, and ride with a partner in ungroomed bowls.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Safety Pin Share & SOS Strobe -->
+      <div class="bg-[#0f172a] border border-slate-800 rounded-3xl p-4 space-y-2.5">
+        <div>
+          <h3 class="text-base font-black text-white">Safety & Emergency Beacon</h3>
+          <p class="text-xs text-slate-400">Copy/share exact GPS coordinates or activate visual SOS</p>
+        </div>
+
+        <button onclick="shareExactGPSPin()" class="w-full h-14 rounded-2xl bg-sky-400 text-slate-950 font-black text-xs sm:text-sm tracking-wide flex items-center justify-center gap-2 shadow-lg shadow-sky-500/20 active:scale-[0.98] transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg>
+          <span>SHARE MY EXACT GPS & ALTITUDE PIN</span>
+        </button>
+
+        <button onclick="toggleSOSModal()" class="w-full h-14 rounded-2xl bg-rose-600/20 border-2 border-rose-500 text-rose-400 font-black text-xs sm:text-sm tracking-wide flex items-center justify-center gap-2 active:scale-[0.98] transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+          <span>ACTIVATE VISUAL SOS SCREEN STROBE</span>
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== 5-TAB BOTTOM NAVIGATION BAR ==================== -->
+  <nav class="fixed bottom-0 left-0 right-0 z-40 bg-[#080d17]/95 backdrop-blur-lg border-t border-slate-800 pb-[env(safe-area-inset-bottom,0px)]">
+    <div class="max-w-lg mx-auto grid grid-cols-5 h-[72px] px-1">
+      <button onclick="switchTab('live')" id="tabBtn-live" class="flex flex-col items-center justify-center gap-1 text-sky-400 font-black transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+        <span class="text-[10px]">Live</span>
+      </button>
+
+      <button onclick="switchTab('map')" id="tabBtn-map" class="flex flex-col items-center justify-center gap-1 text-slate-400 font-bold transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" x2="9" y1="3" y2="18"/><line x1="15" x2="15" y1="6" y2="21"/></svg>
+        <span class="text-[10px]">Map</span>
+      </button>
+
+      <button onclick="switchTab('crew')" id="tabBtn-crew" class="relative flex flex-col items-center justify-center gap-1 text-slate-400 font-bold transition">
+        <span class="absolute top-2.5 right-4 w-2 h-2 rounded-full bg-emerald-400"></span>
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span class="text-[10px]">Crew</span>
+      </button>
+
+      <button onclick="switchTab('runs')" id="tabBtn-runs" class="flex flex-col items-center justify-center gap-1 text-slate-400 font-bold transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
+        <span class="text-[10px]">Runs</span>
+      </button>
+
+      <button onclick="switchTab('mtn')" id="tabBtn-mtn" class="flex flex-col items-center justify-center gap-1 text-slate-400 font-bold transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 17.58A5 5 0 0 0 18 8h-1.26A8 8 0 1 0 4 16.25"/><line x1="8" x2="8.01" y1="16" y2="16"/><line x1="8" x2="8.01" y1="20" y2="20"/><line x1="12" x2="12.01" y1="18" y2="18"/><line x1="12" x2="12.01" y1="22" y2="22"/><line x1="16" x2="16.01" y1="16" y2="16"/><line x1="16" x2="16.01" y1="20" y2="20"/></svg>
+        <span class="text-[10px]">Mtn</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ==================== FULL-SCREEN SOS OVERLAY ==================== -->
+  <div id="sosScreenOverlay" class="hidden fixed inset-0 z-50 sos-flashing flex flex-col items-center justify-between p-6 text-center">
+    <div class="mt-8">
+      <div class="text-6xl font-black tracking-widest">SOS</div>
+      <div class="text-lg font-black uppercase mt-2">Alpine Emergency Beacon Active</div>
+    </div>
+
+    <div class="bg-slate-950/95 text-white p-5 rounded-3xl border-2 border-white/50 max-w-sm w-full space-y-2 shadow-2xl">
+      <div class="text-xs font-extrabold uppercase text-rose-400">Current GPS Position</div>
+      <div id="sosGpsCoords" class="font-mono font-black text-lg">47.9214° N, 117.0968° W</div>
+      <div id="sosGpsAlt" class="font-mono text-sm text-slate-300">Elevation: 5,889 ft</div>
+    </div>
+
+    <button onclick="toggleSOSModal()" class="w-full max-w-sm h-16 rounded-2xl bg-slate-950 text-white font-black text-lg border-2 border-white shadow-2xl mb-6">
+      DEACTIVATE SOS
+    </button>
+  </div>
+
+  <!-- ==================== INSTALL ON PHONE MODAL ==================== -->
+  <div id="installGuideModal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+    <div class="bg-[#0f172a] border border-slate-700 rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-black text-white">Install SHREDLINE on Your Phone</h3>
+        <button onclick="closeInstallModal()" class="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 font-black">✕</button>
+      </div>
+
+      <p class="text-xs text-slate-300 leading-relaxed">
+        Host this file on a free HTTPS link (such as <strong>tiiny.host</strong> or <strong>app.netlify.com/drop</strong>), open that link in your phone's browser, and add it to your home screen:
+      </p>
+
+      <div class="space-y-2.5 text-xs">
+        <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3">
+          <div class="font-black text-emerald-400 mb-1">Android (Chrome)</div>
+          <p class="text-slate-300">Tap the <strong>three-dot menu (⋮)</strong> in the top-right corner of Chrome and tap <strong>"Add to Home screen"</strong> or <strong>"Install app"</strong>.</p>
+        </div>
+
+        <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3">
+          <div class="font-black text-sky-400 mb-1">iPhone (Safari)</div>
+          <p class="text-slate-300">Tap the <strong>Share</strong> button (square with upward arrow) at the bottom of Safari and tap <strong>"Add to Home Screen"</strong>.</p>
+        </div>
+      </div>
+
+      <button onclick="closeInstallModal()" class="w-full h-12 rounded-2xl bg-sky-400 text-slate-950 font-black text-sm">
+        GOT IT
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== APPLICATION JAVASCRIPT ==================== -->
+  <script>
+    // -------------------------------------------------------------------------
+    // 1. MOUNTAIN RESORTS DATABASE
+    // -------------------------------------------------------------------------
+    var MOUNTAINS = {
+      mt_spokane: {
+        name: 'Mt. Spokane, WA',
+        lat: 47.9214,
+        lon: -117.0968,
+        summitFt: 5889,
+        baseFt: 3818,
+        zones: ['Chair 1 - Northwest Express', 'Hidden Treasure', 'Teakettle Bowl', 'Lodge 2 Base']
+      },
+      schweitzer: {
+        name: 'Schweitzer, ID',
+        lat: 48.3678,
+        lon: -116.6228,
+        summitFt: 6400,
+        baseFt: 4000,
+        zones: ['Great Escape Quad', 'Stiles / Vagabond', 'Colburn Triple', 'Village Plaza']
+      },
+      '49_north': {
+        name: '49° North, WA',
+        lat: 48.3016,
+        lon: -117.5644,
+        summitFt: 5774,
+        baseFt: 3923,
+        zones: ['Bonanza Express', 'Silver Ridge', 'Mahre’s Run', 'Sunrise Base']
+      },
+      silver_mtn: {
+        name: 'Silver Mountain, ID',
+        lat: 47.4939,
+        lon: -116.1353,
+        summitFt: 6297,
+        baseFt: 4100,
+        zones: ['Chair 3 - Silver Express', 'Morning Star', 'Cinnamon Twist', 'Mountain House']
+      },
+      lookout_pass: {
+        name: 'Lookout Pass, ID/MT',
+        lat: 47.4547,
+        lon: -115.7069,
+        summitFt: 6150,
+        baseFt: 4500,
+        zones: ['Peak 1 Quad', 'Huckleberry Ridge', 'Rainbow Run', 'Historic Lodge']
+      },
+      jackson_hole: {
+        name: 'Jackson Hole, WY',
+        lat: 43.5875,
+        lon: -110.8279,
+        summitFt: 10450,
+        baseFt: 6311,
+        zones: ['Aerial Tram / Corbet’s', 'Rendezvous Bowl', 'Apres Vous', 'Teton Village']
+      },
+      whistler: {
+        name: 'Whistler Blackcomb, BC',
+        lat: 50.1163,
+        lon: -122.9574,
+        summitFt: 7494,
+        baseFt: 2214,
+        zones: ['Peak 2 Peak Gondola', 'Whistler Bowl', 'Emerald Express', 'Whistler Village']
+      },
+      live_gps: {
+        name: 'My Live Phone GPS',
+        lat: 47.9214,
+        lon: -117.0968,
+        summitFt: 5889,
+        baseFt: 4200,
+        zones: ['North Ridge Run', 'Summit Express Lift', 'Powder Bowl', 'Base Lodge']
+      }
+    };
+
+    // -------------------------------------------------------------------------
+    // 2. APPLICATION STATE
+    // -------------------------------------------------------------------------
+    var state = {
+      units: 'imperial', // 'imperial' | 'metric'
+      tracking: false,
+      simulating: false,
+      watchId: null,
+      simTimer: null,
+      clockTimer: null,
+      simTick: 0,
+
+      resortKey: 'mt_spokane',
+      lat: 47.9214,
+      lon: -117.0968,
+      altMeters: 1795, // 5889 ft
+      peakAltMeters: 1795,
+      speedMps: 0,
+      maxSpeedMps: 0,
+      speedSamples: [],
+      headingDeg: 145,
+      pitchDeg: 0,
+      accuracyMeters: 5,
+
+      rideMode: 'IDLE', // 'IDLE' | 'DESCENDING' | 'LIFT'
+      totalVertMeters: 0,
+      runVertMeters: 0,
+      runDistMeters: 0,
+      runMaxSpeedMps: 0,
+      runPitchSamples: [],
+      runStartTs: null,
+      totalDistMeters: 0,
+      rideSeconds: 0,
+      liftSeconds: 0,
+
+      points: [],
+      runs: [],
+
+      // Multi-User Crew State
+      riderId: 'r_' + Math.random().toString(36).slice(2, 9),
+      riderName: 'You (Boarder)',
+      channelCode: 'SPOKANE-1',
+      ghostMode: false,
+      showDemoCrew: true,
+      trackedCrewId: null,
+      demoCrew: [],
+      cloudCrew: [],
+      localTabCrew: [],
+      pingFeed: [
+        { sender: 'Maya K.', msg: 'Carving down Northwest Express! 🏂', ts: Date.now() - 45000 }
+      ]
+    };
+
+    var miniMap = null;
+    var fullMap = null;
+    var miniUserPin = null;
+    var fullUserPin = null;
+    var miniTile = null;
+    var fullTile = null;
+    var miniLines = [];
+    var fullLines = [];
+    var crewFullPins = {};
+    var crewMiniPins = {};
+    var bearingPolyline = null;
+    var demoCrewTimer = null;
+    var broadcastChan = null;
+    var fbDb = null;
+    var fbUser = null;
+    var fbUnsubRiders = null;
+    var fbUnsubPings = null;
+    var lastCloudSync = 0;
+
+    // -------------------------------------------------------------------------
+    // 3. SAFE INITIALIZATION
+    // -------------------------------------------------------------------------
+    document.addEventListener('DOMContentLoaded', function () {
+      loadFromStorage();
+      initMapsSafely();
+      setupDemoCrewForResort(state.resortKey);
+      startDemoCrewEngine();
+      initMultiTabBroadcast();
+      initFirebaseCompatSafely();
+      renderRunsUI();
+      renderCrewUI();
+      refreshAllTelemetryUI();
+      loadMountainWeather();
+
+      var dateEl = document.getElementById('sessionDateText');
+      if (dateEl) {
+        dateEl.textContent = new Date().toLocaleDateString(undefined, {
+          weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
+        }) + ' • Saved Offline';
+      }
+    });
+
+    function loadFromStorage() {
+      try {
+        var raw = localStorage.getItem('shredline_v3_state');
+        if (!raw) return;
+        var parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.runs)) state.runs = parsed.runs;
+        if (typeof parsed.totalVertMeters === 'number') state.totalVertMeters = parsed.totalVertMeters;
+        if (typeof parsed.totalDistMeters === 'number') state.totalDistMeters = parsed.totalDistMeters;
+        if (typeof parsed.maxSpeedMps === 'number') state.maxSpeedMps = parsed.maxSpeedMps;
+        if (typeof parsed.rideSeconds === 'number') state.rideSeconds = parsed.rideSeconds;
+        if (typeof parsed.liftSeconds === 'number') state.liftSeconds = parsed.liftSeconds;
+        if (typeof parsed.riderName === 'string' && parsed.riderName) {
+          state.riderName = parsed.riderName;
+          var nameInp = document.getElementById('myRiderNameInput');
+          if (nameInp) nameInp.value = parsed.riderName;
+        }
+        if (typeof parsed.channelCode === 'string' && parsed.channelCode) {
+          state.channelCode = parsed.channelCode;
+          var chanInp = document.getElementById('channelCodeInput');
+          if (chanInp) chanInp.value = parsed.channelCode;
+        }
+      } catch (e) {
+        // Ignore storage restrictions
+      }
+    }
+
+    function saveToStorage() {
+      try {
+        localStorage.setItem('shredline_v3_state', JSON.stringify({
+          runs: state.runs,
+          totalVertMeters: state.totalVertMeters,
+          totalDistMeters: state.totalDistMeters,
+          maxSpeedMps: state.maxSpeedMps,
+          rideSeconds: state.rideSeconds,
+          liftSeconds: state.liftSeconds,
+          riderName: state.riderName,
+          channelCode: state.channelCode
+        }));
+      } catch (e) {
+        // Ignore storage quota errors
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. LEAFLET MAP SETUP (WITH OFFLINE / SANDBOX FALLBACK)
+    // -------------------------------------------------------------------------
+    var MAP_TILES = {
+      topo: {
+        url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+        attr: '© OpenStreetMap, SRTM | © OpenTopoMap'
+      },
+      street: {
+        url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+        attr: '© OpenStreetMap contributors'
+      },
+      satellite: {
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        attr: 'Tiles © Esri'
+      }
+    };
+
+    function createUserMarkerIcon() {
+      return L.divIcon({
+        className: 'user-gps-marker',
+        html: '<div class="relative flex items-center justify-center w-6 h-6">' +
+              '<span class="gps-ping-ring absolute w-6 h-6 rounded-full bg-sky-400/50"></span>' +
+              '<span class="relative w-3.5 h-3.5 rounded-full bg-sky-400 border-2 border-slate-950 shadow"></span>' +
+              '</div>',
+        iconSize: [24, 24],
+        iconAnchor: [12, 12]
+      });
+    }
+
+    function initMapsSafely() {
+      try {
+        if (typeof L === 'undefined') {
+          document.getElementById('miniMapContainer').innerHTML = '<div class="p-4 text-center text-xs text-slate-400">Offline GPS Telemetry Mode (Map tiles require internet)</div>';
+          document.getElementById('fullMapContainer').innerHTML = '<div class="p-6 text-center text-xs text-slate-400">Offline GPS Telemetry Mode</div>';
+          return;
+        }
+
+        var pos = [state.lat, state.lon];
+
+        // Mini Map
+        var miniEl = document.getElementById('miniMapContainer');
+        miniEl.innerHTML = '';
+        miniMap = L.map(miniEl, {
+          zoomControl: false,
+          attributionControl: false,
+          dragging: false,
+          scrollWheelZoom: false
+        }).setView(pos, 14);
+        miniTile = L.tileLayer(MAP_TILES.topo.url, { maxZoom: 17 }).addTo(miniMap);
+        miniUserPin = L.marker(pos, { icon: createUserMarkerIcon() }).addTo(miniMap);
+
+        // Full Map
+        var fullEl = document.getElementById('fullMapContainer');
+        fullEl.innerHTML = '';
+        fullMap = L.map(fullEl, { zoomControl: true }).setView(pos, 14);
+        fullTile = L.tileLayer(MAP_TILES.topo.url, {
+          maxZoom: 17,
+          attribution: MAP_TILES.topo.attr
+        }).addTo(fullMap);
+        fullUserPin = L.marker(pos, { icon: createUserMarkerIcon() }).addTo(fullMap);
+      } catch (err) {
+        console.warn('Map initialization fallback:', err);
+      }
+    }
+
+    function switchMapTiles(layerKey) {
+      if (!fullMap || typeof L === 'undefined') return;
+      var cfg = MAP_TILES[layerKey] || MAP_TILES.topo;
+      try {
+        if (fullTile) fullMap.removeLayer(fullTile);
+        fullTile = L.tileLayer(cfg.url, { maxZoom: 17, attribution: cfg.attr }).addTo(fullMap);
+
+        if (miniMap && miniTile) {
+          miniMap.removeLayer(miniTile);
+          miniTile = L.tileLayer(cfg.url, { maxZoom: 17 }).addTo(miniMap);
+        }
+
+        ['topo', 'street', 'satellite'].forEach(function (k) {
+          var btn = document.getElementById('tileBtn-' + k);
+          if (!btn) return;
+          if (k === layerKey) {
+            btn.className = 'h-10 rounded-xl bg-sky-500/20 border border-sky-400 text-sky-300 text-[11px] font-black transition';
+          } else {
+            btn.className = 'h-10 rounded-xl bg-slate-950 border border-slate-700 text-slate-300 text-[11px] font-bold transition';
+          }
+        });
+      } catch (e) {}
+    }
+
+    function handleResortChange(key) {
+      state.resortKey = key;
+      if (key === 'live_gps') {
+        showToast('Switching to live phone GPS...');
+        if (navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(function (pos) {
+            ingestTelemetryPoint(
+              pos.coords.latitude,
+              pos.coords.longitude,
+              pos.coords.altitude || 1500,
+              pos.coords.speed || 0,
+              pos.coords.heading || 0,
+              pos.coords.accuracy || 10,
+              true
+            );
+            setupDemoCrewForResort('live_gps');
+            renderCrewUI();
+          }, function () {
+            showToast('GPS signal unavailable indoors — try Simulate Run');
+          });
+        }
+        return;
+      }
+
+      var m = MOUNTAINS[key] || MOUNTAINS.mt_spokane;
+      state.lat = m.lat;
+      state.lon = m.lon;
+      state.altMeters = m.summitFt * 0.3048;
+      state.peakAltMeters = state.altMeters;
+
+      document.getElementById('miniMapTitle').textContent = m.name + ' • Live Trail & Crew';
+      document.getElementById('wxResortTitle').textContent = m.name;
+
+      setupDemoCrewForResort(key);
+      centerMapOnMe();
+      refreshAllTelemetryUI();
+      renderCrewUI();
+      loadMountainWeather();
+      showToast('Centered on ' + m.name);
+    }
+
+    function centerMapOnMe() {
+      var coords = [state.lat, state.lon];
+      try {
+        if (miniUserPin) miniUserPin.setLatLng(coords);
+        if (fullUserPin) fullUserPin.setLatLng(coords);
+        if (fullMap) {
+          fullMap.invalidateSize();
+          fullMap.setView(coords, 14);
+        }
+        if (miniMap) {
+          miniMap.invalidateSize();
+          miniMap.setView(coords, 14);
+        }
+      } catch (e) {}
+    }
+
+    function getTrailColor(speedMps, mode) {
+      if (mode === 'LIFT') return '#a855f7';
+      var mph = speedMps * 2.23694;
+      if (mph >= 32) return '#f43f5e';
+      if (mph >= 16) return '#f97316';
+      return '#38bdf8';
+    }
+
+    function drawTrailSegment(p1, p2) {
+      if (typeof L === 'undefined') return;
+      var color = getTrailColor(p2.speedMps, p2.mode);
+      var seg = [[p1.lat, p1.lon], [p2.lat, p2.lon]];
+      try {
+        if (miniMap) {
+          miniLines.push(L.polyline(seg, { color: color, weight: 4, opacity: 0.9 }).addTo(miniMap));
+        }
+        if (fullMap) {
+          fullLines.push(L.polyline(seg, { color: color, weight: 5, opacity: 0.95 }).addTo(fullMap));
+        }
+      } catch (e) {}
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. LIVE GPS TELEMETRY & AUTOMATIC RUN / LIFT DETECTOR
+    // -------------------------------------------------------------------------
+    function toggleRideTracking() {
+      if (state.tracking) {
+        stopRideTracking();
+      } else {
+        startRideTracking();
+      }
+    }
+
+    function startRideTracking() {
+      state.tracking = true;
+      updateStartStopBtn();
+      startClockTimer();
+
+      if (state.simulating) {
+        runSimulationEngine();
+        return;
+      }
+
+      if (!navigator.geolocation) {
+        showToast('GPS not supported — tap Simulate Run to test!');
+        return;
+      }
+
+      updateGpsIndicator('amber', 'Acquiring GPS Satellites...');
+      try {
+        state.watchId = navigator.geolocation.watchPosition(
+          function (pos) {
+            var c = pos.coords;
+            updateGpsIndicator('emerald', 'GPS Locked • ±' + Math.round(c.accuracy || 5) + 'm');
+            ingestTelemetryPoint(
+              c.latitude,
+              c.longitude,
+              c.altitude !== null ? c.altitude : state.altMeters,
+              c.speed !== null ? c.speed : 0,
+              c.heading !== null ? c.heading : state.headingDeg,
+              c.accuracy || 8,
+              false
+            );
+          },
+          function () {
+            updateGpsIndicator('rose', 'GPS Weak Indoors — Use Simulate Run');
+            showToast('GPS signal weak indoors. Tap "Simulate Run" to test!');
+          },
+          { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+        );
+      } catch (e) {
+        showToast('Tap Simulate Run to test telemetry');
+      }
+    }
+
+    function stopRideTracking() {
+      state.tracking = false;
+      if (state.watchId !== null && navigator.geolocation) {
+        try { navigator.geolocation.clearWatch(state.watchId); } catch (e) {}
+        state.watchId = null;
+      }
+      if (state.simTimer) {
+        clearInterval(state.simTimer);
+        state.simTimer = null;
+      }
+      if (state.clockTimer) {
+        clearInterval(state.clockTimer);
+        state.clockTimer = null;
+      }
+
+      if (state.rideMode === 'DESCENDING' && state.runDistMeters > 25) {
+        completeCurrentRun();
+      }
+
+      state.rideMode = 'IDLE';
+      state.speedMps = 0;
+      updateGpsIndicator('amber', 'Paused • Standby');
+      updateStartStopBtn();
+      refreshAllTelemetryUI();
+      saveToStorage();
+    }
+
+    function startClockTimer() {
+      if (state.clockTimer) clearInterval(state.clockTimer);
+      state.clockTimer = setInterval(function () {
+        if (!state.tracking) return;
+        if (state.rideMode === 'DESCENDING') {
+          state.rideSeconds++;
+        } else {
+          state.liftSeconds++;
+        }
+        document.getElementById('rideTimeVal').textContent = formatHMS(state.rideSeconds);
+        var m = Math.floor(state.liftSeconds / 60);
+        var s = state.liftSeconds % 60;
+        document.getElementById('liftTimeVal').textContent = pad2(m) + ':' + pad2(s);
+      }, 1000);
+    }
+
+    function ingestTelemetryPoint(lat, lon, altMeters, speedMps, headingDeg, accuracy, skipLine) {
+      var now = Date.now();
+      var prev = state.points.length > 0 ? state.points[state.points.length - 1] : null;
+
+      state.lat = lat;
+      state.lon = lon;
+      state.altMeters = altMeters;
+      state.accuracyMeters = accuracy;
+      if (altMeters > state.peakAltMeters) state.peakAltMeters = altMeters;
+      if (typeof headingDeg === 'number' && !isNaN(headingDeg)) state.headingDeg = headingDeg;
+
+      if (prev && !skipLine) {
+        var dist = calcHaversineMeters(prev.lat, prev.lon, lat, lon);
+        var dt = Math.max(0.5, (now - prev.ts) / 1000);
+        var spd = speedMps > 0 ? speedMps : dist / dt;
+        state.speedMps = spd;
+
+        if (spd > state.maxSpeedMps) state.maxSpeedMps = spd;
+        if (spd > 1.0) state.speedSamples.push(spd);
+
+        var dAlt = altMeters - prev.alt;
+        if (dist > 2) {
+          var rad = Math.atan(Math.abs(dAlt) / dist);
+          state.pitchDeg = Math.min(55, Math.round((rad * 180) / Math.PI));
+        }
+
+        // Automatic Run vs Lift Detection
+        if (dAlt < -0.5 && spd > 2.0) {
+          if (state.rideMode !== 'DESCENDING') {
+            state.rideMode = 'DESCENDING';
+            state.runStartTs = now;
+            state.runVertMeters = 0;
+            state.runDistMeters = 0;
+            state.runMaxSpeedMps = 0;
+            state.runPitchSamples = [];
+            showToast('Run #' + (state.runs.length + 1) + ' started!');
+          }
+          var drop = Math.abs(dAlt);
+          state.totalVertMeters += drop;
+          state.runVertMeters += drop;
+          state.totalDistMeters += dist;
+          state.runDistMeters += dist;
+          if (spd > state.runMaxSpeedMps) state.runMaxSpeedMps = spd;
+          if (state.pitchDeg > 0) state.runPitchSamples.push(state.pitchDeg);
+        } else if (dAlt > 0.7 && spd > 1.5 && spd < 8.0) {
+          if (state.rideMode === 'DESCENDING' && state.runDistMeters > 35) {
+            completeCurrentRun();
+          }
+          state.rideMode = 'LIFT';
+        } else if (spd < 1.0) {
+          if (state.rideMode === 'DESCENDING' && state.runDistMeters > 50) {
+            completeCurrentRun();
+          }
+          state.rideMode = 'IDLE';
+        }
+      }
+
+      var pt = {
+        lat: lat,
+        lon: lon,
+        alt: altMeters,
+        speedMps: state.speedMps,
+        mode: state.rideMode,
+        ts: now
+      };
+
+      if (!skipLine) {
+        state.points.push(pt);
+        if (prev) drawTrailSegment(prev, pt);
+      }
+
+      var latlng = [lat, lon];
+      try {
+        if (miniUserPin) miniUserPin.setLatLng(latlng);
+        if (miniMap) miniMap.panTo(latlng, { animate: true });
+        if (fullUserPin) fullUserPin.setLatLng(latlng);
+      } catch (e) {}
+
+      refreshAllTelemetryUI();
+      updateCrewBearingLine();
+      broadcastMyPresence();
+    }
+
+    function completeCurrentRun() {
+      var avgPitch = state.runPitchSamples.length > 0
+        ? Math.round(state.runPitchSamples.reduce(function (a, b) { return a + b; }, 0) / state.runPitchSamples.length)
+        : (state.pitchDeg || 15);
+
+      var dur = state.runStartTs ? Math.max(10, Math.round((Date.now() - state.runStartTs) / 1000)) : 55;
+
+      var run = {
+        id: state.runs.length + 1,
+        startTs: state.runStartTs || (Date.now() - 55000),
+        vertMeters: Math.round(state.runVertMeters),
+        distMeters: Math.round(state.runDistMeters),
+        maxSpeedMps: state.runMaxSpeedMps,
+        avgPitchDeg: avgPitch,
+        durationSec: dur
+      };
+
+      state.runs.unshift(run);
+      state.runVertMeters = 0;
+      state.runDistMeters = 0;
+      state.runMaxSpeedMps = 0;
+      state.runPitchSamples = [];
+      renderRunsUI();
+      saveToStorage();
+      showToast('Run #' + run.id + ' logged! (' + formatElevation(run.vertMeters) + ' vert)');
+    }
+
+    function manualSplitRun() {
+      if (state.runDistMeters > 10 || state.runVertMeters > 5) {
+        completeCurrentRun();
+        state.runStartTs = Date.now();
+      } else {
+        showToast('Ride further down the slope first to log a run');
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. ALPINE DESCENT SIMULATOR
+    // -------------------------------------------------------------------------
+    function toggleSimulation() {
+      state.simulating = !state.simulating;
+      var badge = document.getElementById('simHeaderBadge');
+      var txt = document.getElementById('simRunBtnText');
+
+      if (state.simulating) {
+        badge.classList.remove('hidden');
+        txt.textContent = 'Stop Sim';
+        showToast('Alpine Simulator ON — Carving down the mountain!');
+        if (!state.tracking) {
+          startRideTracking();
+        } else {
+          runSimulationEngine();
+        }
+      } else {
+        badge.classList.add('hidden');
+        txt.textContent = 'Simulate Run';
+        if (state.simTimer) {
+          clearInterval(state.simTimer);
+          state.simTimer = null;
+        }
+        showToast('Simulator stopped');
+      }
+    }
+
+    function runSimulationEngine() {
+      if (state.simTimer) clearInterval(state.simTimer);
+      var m = MOUNTAINS[state.resortKey] || MOUNTAINS.mt_spokane;
+      var sLat = m.lat;
+      var sLon = m.lon;
+      var sAlt = m.summitFt * 0.3048;
+      state.simTick = 0;
+
+      updateGpsIndicator('emerald', 'SIMULATOR • Live Mountain Telemetry');
+
+      state.simTimer = setInterval(function () {
+        if (!state.tracking || !state.simulating) return;
+        state.simTick++;
+        var t = state.simTick;
+
+        if (t <= 42) {
+          var carve = Math.sin(t * 0.55) * 0.00026;
+          sLat -= 0.00025;
+          sLon += 0.00018 + carve;
+          sAlt -= 7.2 + Math.abs(Math.cos(t * 0.3)) * 5.0;
+          var spd = 10.5 + Math.abs(Math.sin(t * 0.25)) * 11.0; // ~23 to 48 mph
+          var hdg = (145 + Math.round(Math.sin(t * 0.55) * 28) + 360) % 360;
+          ingestTelemetryPoint(sLat, sLon, sAlt, spd, hdg, 4, false);
+        } else if (t <= 60) {
+          sLat += 0.00058;
+          sLon -= 0.00042;
+          sAlt += 21.0;
+          ingestTelemetryPoint(sLat, sLon, sAlt, 4.3, 325, 4, false);
+        } else {
+          state.simTick = 0;
+          sLat = m.lat;
+          sLon = m.lon;
+          sAlt = m.summitFt * 0.3048;
+        }
+      }, 1000);
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. REAL-TIME MULTI-USER CREW TRACKING (DEMO + BROADCAST + FIREBASE)
+    // -------------------------------------------------------------------------
+    function setupDemoCrewForResort(resortKey) {
+      var m = MOUNTAINS[resortKey] || MOUNTAINS.mt_spokane;
+      var summitM = m.summitFt * 0.3048;
+      var baseM = m.baseFt * 0.3048;
+      var midM = (summitM + baseM) / 2;
+
+      state.demoCrew = [
+        {
+          id: 'crew_maya',
+          name: 'Maya K.',
+          color: '#22c55e',
+          lat: m.lat - 0.0021,
+          lon: m.lon + 0.0019,
+          alt: summitM - 95,
+          speedMps: 15.2,
+          status: 'CARVING',
+          zone: m.zones[1],
+          phase: 0.5
+        },
+        {
+          id: 'crew_devon',
+          name: 'Devon R.',
+          color: '#38bdf8',
+          lat: m.lat - 0.0044,
+          lon: m.lon - 0.0014,
+          alt: midM + 55,
+          speedMps: 4.5,
+          status: 'LIFT',
+          zone: m.zones[0],
+          phase: 1.7
+        },
+        {
+          id: 'crew_jules',
+          name: 'Jules T.',
+          color: '#f97316',
+          lat: m.lat - 0.0014,
+          lon: m.lon + 0.0033,
+          alt: summitM - 65,
+          speedMps: 18.6,
+          status: 'CARVING',
+          zone: m.zones[2],
+          phase: 2.9
+        },
+        {
+          id: 'crew_sam',
+          name: 'Sam B.',
+          color: '#a855f7',
+          lat: m.lat - 0.0066,
+          lon: m.lon + 0.0041,
+          alt: baseM + 15,
+          speedMps: 0,
+          status: 'LODGE',
+          zone: m.zones[3],
+          phase: 0
+        }
+      ];
+    }
+
+    function startDemoCrewEngine() {
+      if (demoCrewTimer) clearInterval(demoCrewTimer);
+      demoCrewTimer = setInterval(function () {
+        if (!state.showDemoCrew) return;
+        var m = MOUNTAINS[state.resortKey] || MOUNTAINS.mt_spokane;
+        var summitM = m.summitFt * 0.3048;
+        var baseM = m.baseFt * 0.3048;
+
+        state.demoCrew.forEach(function (r) {
+          r.phase += 0.15;
+          if (r.status === 'CARVING') {
+            var carve = Math.sin(r.phase * 2.1) * 0.00018;
+            r.lat -= 0.00014;
+            r.lon += 0.00011 + carve;
+            r.alt -= 3.9;
+            r.speedMps = 11.5 + Math.abs(Math.sin(r.phase)) * 8.5;
+            if (r.alt <= baseM + 20) {
+              r.status = 'LIFT';
+              r.speedMps = 4.4;
+              r.zone = m.zones[0];
+            }
+          } else if (r.status === 'LIFT') {
+            r.lat += 0.00019;
+            r.lon -= 0.00015;
+            r.alt += 5.4;
+            r.speedMps = 4.4;
+            if (r.alt >= summitM - 15) {
+              r.status = 'CARVING';
+              r.lat = m.lat - (Math.random() * 0.0012);
+              r.lon = m.lon + (Math.random() * 0.0016);
+              r.zone = m.zones[1];
+            }
+          } else {
+            r.speedMps = 0;
+          }
+        });
+
+        renderCrewUI();
+      }, 1500);
+    }
+
+    function initMultiTabBroadcast() {
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          broadcastChan = new BroadcastChannel('shredline_crew_channel');
+          broadcastChan.onmessage = function (ev) {
+            var msg = ev.data;
+            if (!msg || msg.channel !== state.channelCode || msg.id === state.riderId) return;
+            if (msg.type === 'POS') {
+              var idx = state.localTabCrew.findIndex(function (x) { return x.id === msg.id; });
+              if (msg.ghostMode) {
+                if (idx !== -1) state.localTabCrew.splice(idx, 1);
+              } else if (idx === -1) {
+                state.localTabCrew.push(msg.payload);
+              } else {
+                state.localTabCrew[idx] = msg.payload;
+              }
+              renderCrewUI();
+            } else if (msg.type === 'PING') {
+              addPingToFeed(msg.sender, msg.text);
+              showToast('📡 ' + msg.sender + ': ' + msg.text);
+            }
+          };
+        }
+      } catch (e) {}
+    }
+
+    function initFirebaseCompatSafely() {
+      try {
+        if (typeof firebase === 'undefined' || typeof __firebase_config === 'undefined' || !__firebase_config) {
+          return;
+        }
+        var cfg = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
+        if (!firebase.apps.length) {
+          firebase.initializeApp(cfg);
+        }
+        fbDb = firebase.firestore();
+        var auth = firebase.auth();
+        var authPromise = (typeof __initial_auth_token !== 'undefined' && __initial_auth_token)
+          ? auth.signInWithCustomToken(__initial_auth_token)
+          : auth.signInAnonymously();
+
+        authPromise.then(function (cred) {
+          if (cred && cred.user) {
+            fbUser = cred.user;
+            state.riderId = cred.user.uid;
+            subscribeFirestoreChannel();
+            broadcastMyPresence(true);
+          }
+        }).catch(function () {});
+      } catch (e) {
+        // Fallback cleanly to BroadcastChannel + Demo Crew
+      }
+    }
+
+    function subscribeFirestoreChannel() {
+      if (!fbDb || !fbUser) return;
+      try {
+        if (fbUnsubRiders) fbUnsubRiders();
+        if (fbUnsubPings) fbUnsubPings();
+
+        var appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        var chan = state.channelCode.toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'SPOKANE-1';
+
+        fbUnsubRiders = fbDb.collection('artifacts').doc(appId).collection('public').doc('data')
+          .collection('shredline_riders_' + chan)
+          .onSnapshot(function (snap) {
+            var now = Date.now();
+            var list = [];
+            snap.forEach(function (doc) {
+              var d = doc.data();
+              if (doc.id !== state.riderId && !d.ghostMode && (!d.ts || now - d.ts < 30 * 60 * 1000)) {
+                list.push({
+                  id: doc.id,
+                  name: d.name || 'Rider',
+                  color: d.color || '#22c55e',
+                  lat: d.lat,
+                  lon: d.lon,
+                  alt: d.alt,
+                  speedMps: d.speedMps || 0,
+                  status: d.status || 'CARVING',
+                  zone: d.zone || 'Mountain Slope'
+                });
+              }
+            });
+            state.cloudCrew = list;
+            renderCrewUI();
+          }, function () {});
+
+        fbUnsubPings = fbDb.collection('artifacts').doc(appId).collection('public').doc('data')
+          .collection('shredline_pings_' + chan)
+          .onSnapshot(function (snap) {
+            snap.docChanges().forEach(function (change) {
+              if (change.type === 'added') {
+                var p = change.doc.data();
+                if (p.senderId !== state.riderId && p.ts && Date.now() - p.ts < 60000) {
+                  addPingToFeed(p.sender, p.text);
+                  showToast('📡 ' + p.sender + ': ' + p.text);
+                }
+              }
+            });
+          }, function () {});
+      } catch (e) {}
+    }
+
+    function broadcastMyPresence(force) {
+      var now = Date.now();
+      if (!force && now - lastCloudSync < 2500) return;
+      lastCloudSync = now;
+
+      var myStatus = state.rideMode === 'DESCENDING' ? 'CARVING' : (state.rideMode === 'LIFT' ? 'LIFT' : 'LODGE');
+      var m = MOUNTAINS[state.resortKey] || MOUNTAINS.mt_spokane;
+      var payload = {
+        id: state.riderId,
+        name: state.riderName,
+        color: '#38bdf8',
+        lat: state.lat,
+        lon: state.lon,
+        alt: state.altMeters,
+        speedMps: state.speedMps,
+        status: myStatus,
+        zone: m.name,
+        ghostMode: state.ghostMode,
+        ts: now
+      };
+
+      if (broadcastChan) {
+        try {
+          broadcastChan.postMessage({
+            type: 'POS',
+            channel: state.channelCode,
+            id: state.riderId,
+            ghostMode: state.ghostMode,
+            payload: payload
+          });
+        } catch (e) {}
+      }
+
+      if (fbDb && fbUser) {
+        try {
+          var appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+          var chan = state.channelCode.toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'SPOKANE-1';
+          fbDb.collection('artifacts').doc(appId).collection('public').doc('data')
+            .collection('shredline_riders_' + chan).doc(state.riderId).set(payload);
+        } catch (e) {}
+      }
+    }
+
+    function getCombinedCrew() {
+      var merged = [];
+      var seen = {};
+      state.cloudCrew.forEach(function (r) {
+        if (!seen[r.id]) { seen[r.id] = true; merged.push(r); }
+      });
+      state.localTabCrew.forEach(function (r) {
+        if (!seen[r.id]) { seen[r.id] = true; merged.push(r); }
+      });
+      if (state.showDemoCrew) {
+        state.demoCrew.forEach(function (r) {
+          if (!seen[r.id]) { seen[r.id] = true; merged.push(r); }
+        });
+      }
+      return merged;
+    }
+
+    function toggleGhostMode() {
+      state.ghostMode = !state.ghostMode;
+      var btn = document.getElementById('ghostModeBtn');
+      var dot = document.getElementById('ghostDot');
+      var txt = document.getElementById('ghostBtnText');
+      if (state.ghostMode) {
+        btn.className = 'h-11 px-3 rounded-xl bg-slate-800 border border-slate-600 text-slate-300 text-xs font-black flex items-center gap-1.5 active:scale-95 transition shrink-0';
+        dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+        txt.textContent = 'Ghost Mode';
+        showToast('Ghost Mode ON — Hidden from other riders');
+      } else {
+        btn.className = 'h-11 px-3 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xs font-black flex items-center gap-1.5 active:scale-95 transition shrink-0';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        txt.textContent = 'Visible';
+        showToast('Location visible to crew on channel ' + state.channelCode);
+      }
+      broadcastMyPresence(true);
+    }
+
+    function toggleDemoCrew() {
+      state.showDemoCrew = !state.showDemoCrew;
+      document.getElementById('demoCrewBtnLabel').textContent = state.showDemoCrew ? 'Demo Riders: ON' : 'Demo Riders: OFF';
+      renderCrewUI();
+    }
+
+    function saveCrewProfile() {
+      var val = (document.getElementById('myRiderNameInput').value || '').trim();
+      if (val) {
+        state.riderName = val;
+        saveToStorage();
+        broadcastMyPresence(true);
+        showToast('Rider name saved: ' + val);
+      }
+    }
+
+    function joinCrewChannel() {
+      var val = (document.getElementById('channelCodeInput').value || '').trim().toUpperCase();
+      if (!val) return;
+      state.channelCode = val;
+      document.getElementById('channelCodeInput').value = val;
+      state.localTabCrew = [];
+      state.cloudCrew = [];
+      saveToStorage();
+      subscribeFirestoreChannel();
+      broadcastMyPresence(true);
+      renderCrewUI();
+      showToast('Joined crew channel: ' + val);
+    }
+
+    function broadcastCrewPing(text) {
+      addPingToFeed(state.riderName, text);
+      showToast('📡 Sent to ' + state.channelCode + ': ' + text);
+
+      if (broadcastChan) {
+        try {
+          broadcastChan.postMessage({
+            type: 'PING',
+            channel: state.channelCode,
+            id: state.riderId,
+            sender: state.riderName,
+            text: text
+          });
+        } catch (e) {}
+      }
+
+      if (fbDb && fbUser) {
+        try {
+          var appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+          var chan = state.channelCode.toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'SPOKANE-1';
+          fbDb.collection('artifacts').doc(appId).collection('public').doc('data')
+            .collection('shredline_pings_' + chan).add({
+              senderId: state.riderId,
+              sender: state.riderName,
+              text: text,
+              ts: Date.now()
+            });
+        } catch (e) {}
+      }
+    }
+
+    function addPingToFeed(sender, text) {
+      state.pingFeed.unshift({ sender: sender, msg: text, ts: Date.now() });
+      if (state.pingFeed.length > 8) state.pingFeed.pop();
+      var box = document.getElementById('crewPingFeedList');
+      if (!box) return;
+      box.innerHTML = state.pingFeed.map(function (p) {
+        return '<div><strong class="text-sky-400">' + escapeHtml(p.sender) + ':</strong> ' + escapeHtml(p.msg) + '</div>';
+      }).join('');
+    }
+
+    function renderCrewUI() {
+      var crew = getCombinedCrew();
+      var isImp = state.units === 'imperial';
+
+      var headerBadge = document.getElementById('headerCrewCountText');
+      if (headerBadge) headerBadge.textContent = (crew.length + 1) + ' LIVE';
+      var rosterLabel = document.getElementById('rosterCountLabel');
+      if (rosterLabel) rosterLabel.textContent = crew.length;
+
+      var enriched = crew.map(function (r) {
+        var distM = calcHaversineMeters(state.lat, state.lon, r.lat, r.lon);
+        var elevDiffM = (r.alt || state.altMeters) - state.altMeters;
+        var bearing = calcBearingDeg(state.lat, state.lon, r.lat, r.lon);
+        return {
+          id: r.id,
+          name: r.name,
+          color: r.color || '#22c55e',
+          lat: r.lat,
+          lon: r.lon,
+          alt: r.alt || state.altMeters,
+          speedMps: r.speedMps || 0,
+          status: r.status || 'CARVING',
+          zone: r.zone || 'On Slope',
+          distM: distM,
+          elevDiffM: elevDiffM,
+          bearing: bearing
+        };
+      }).sort(function (a, b) { return a.distM - b.distM; });
+
+      var container = document.getElementById('crewCardsContainer');
+      if (container) {
+        if (enriched.length === 0) {
+          container.innerHTML = '<div class="bg-[#0f172a] border border-slate-800 rounded-3xl p-6 text-center text-xs text-slate-400">No active riders on <strong class="text-orange-400">' + escapeHtml(state.channelCode) + '</strong>. Turn Demo Riders ON or share your channel code!</div>';
+        } else {
+          container.innerHTML = enriched.map(function (r) {
+            var distStr = isImp ? (r.distM * 0.000621371).toFixed(2) + ' mi' : (r.distM / 1000).toFixed(2) + ' km';
+            var elevVal = isImp ? Math.round(r.elevDiffM * 3.28084) : Math.round(r.elevDiffM);
+            var elevUnit = isImp ? 'ft' : 'm';
+            var elevSign = (elevVal >= 0 ? '+' : '') + elevVal + ' ' + elevUnit;
+            var spdStr = formatSpeedVal(r.speedMps) + ' ' + (isImp ? 'mph' : 'km/h');
+            var badgeClass = r.status === 'CARVING'
+              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+              : (r.status === 'LIFT' ? 'bg-sky-500/20 text-sky-300 border-sky-400/40' : 'bg-orange-500/20 text-orange-300 border-orange-400/40');
+
+            return '<div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5 space-y-2.5">' +
+              '<div class="flex items-center justify-between gap-2">' +
+                '<div class="flex items-center gap-2.5 min-w-0">' +
+                  '<div class="w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm text-slate-950 shrink-0" style="background-color:' + r.color + '">' + escapeHtml(r.name.slice(0, 2).toUpperCase()) + '</div>' +
+                  '<div class="min-w-0">' +
+                    '<div class="flex items-center gap-1.5">' +
+                      '<span class="font-black text-sm text-white truncate">' + escapeHtml(r.name) + '</span>' +
+                      '<span class="px-2 py-0.5 rounded-md border text-[10px] font-black ' + badgeClass + '">' + r.status + '</span>' +
+                    '</div>' +
+                    '<div class="text-[11px] text-slate-400 truncate mt-0.5">' + escapeHtml(r.zone) + ' • <strong class="text-sky-400">' + distStr + ' ' + degToCardinal(r.bearing) + '</strong></div>' +
+                  '</div>' +
+                '</div>' +
+                '<button onclick="trackCrewMemberOnMap(\'' + r.id + '\')" class="h-10 px-3 rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-300 text-xs font-black shrink-0 active:scale-95 transition">Track</button>' +
+              '</div>' +
+              '<div class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800/80 text-xs">' +
+                '<div><span class="text-slate-400 block text-[10px] uppercase font-bold">Speed</span><strong class="font-mono text-white">' + spdStr + '</strong></div>' +
+                '<div><span class="text-slate-400 block text-[10px] uppercase font-bold">Altitude</span><strong class="font-mono text-slate-200">' + formatElevation(r.alt) + '</strong></div>' +
+                '<div><span class="text-slate-400 block text-[10px] uppercase font-bold">Vert Delta</span><strong class="font-mono ' + (elevVal >= 0 ? 'text-emerald-400' : 'text-orange-400') + '">' + elevSign + '</strong></div>' +
+              '</div>' +
+            '</div>';
+          }).join('');
+        }
+      }
+
+      updateCrewMapMarkers(enriched);
+      updateCrewBearingLine(enriched);
+    }
+
+    function updateCrewMapMarkers(list) {
+      if (typeof L === 'undefined') return;
+      var activeMap = {};
+      list.forEach(function (r) { activeMap[r.id] = true; });
+
+      Object.keys(crewFullPins).forEach(function (id) {
+        if (!activeMap[id]) {
+          try { if (fullMap) fullMap.removeLayer(crewFullPins[id]); } catch (e) {}
+          delete crewFullPins[id];
+        }
+      });
+      Object.keys(crewMiniPins).forEach(function (id) {
+        if (!activeMap[id]) {
+          try { if (miniMap) miniMap.removeLayer(crewMiniPins[id]); } catch (e) {}
+          delete crewMiniPins[id];
+        }
+      });
+
+      var isImp = state.units === 'imperial';
+      list.forEach(function (r) {
+        var latlng = [r.lat, r.lon];
+        var spd = formatSpeedVal(r.speedMps) + (isImp ? ' mph' : ' km/h');
+        var icon = L.divIcon({
+          className: 'crew-pin',
+          html: '<div class="flex flex-col items-center -translate-y-4">' +
+                '<div class="px-1.5 py-0.5 rounded bg-slate-950/90 border border-slate-700 text-[10px] font-black text-white whitespace-nowrap mb-0.5">' + escapeHtml(r.name) + ' • ' + spd + '</div>' +
+                '<div class="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black text-slate-950 border-2 border-white shadow" style="background:' + r.color + '">' + escapeHtml(r.name.slice(0, 2).toUpperCase()) + '</div>' +
+                '</div>',
+          iconSize: [80, 42],
+          iconAnchor: [40, 32]
+        });
+
+        try {
+          if (fullMap) {
+            if (crewFullPins[r.id]) {
+              crewFullPins[r.id].setLatLng(latlng).setIcon(icon);
+            } else {
+              crewFullPins[r.id] = L.marker(latlng, { icon: icon }).addTo(fullMap)
+                .bindPopup('<strong>' + escapeHtml(r.name) + '</strong><br/>' + escapeHtml(r.zone) + '<br/>Speed: ' + spd);
+            }
+          }
+          if (miniMap) {
+            var mIcon = L.divIcon({
+              className: 'mini-crew-pin',
+              html: '<div class="w-3 h-3 rounded-full border-2 border-slate-950" style="background:' + r.color + '"></div>',
+              iconSize: [12, 12],
+              iconAnchor: [6, 6]
+            });
+            if (crewMiniPins[r.id]) {
+              crewMiniPins[r.id].setLatLng(latlng);
+            } else {
+              crewMiniPins[r.id] = L.marker(latlng, { icon: mIcon }).addTo(miniMap);
+            }
+          }
+        } catch (e) {}
+      });
+    }
+
+    function trackCrewMemberOnMap(riderId) {
+      state.trackedCrewId = riderId;
+      switchTab('map');
+      var target = getCombinedCrew().find(function (r) { return r.id === riderId; });
+      if (target && fullMap) {
+        setTimeout(function () {
+          try {
+            fullMap.setView([target.lat, target.lon], 15);
+            if (crewFullPins[riderId]) crewFullPins[riderId].openPopup();
+          } catch (e) {}
+        }, 120);
+      }
+      updateCrewBearingLine();
+    }
+
+    function stopTrackingCrewMember() {
+      state.trackedCrewId = null;
+      document.getElementById('bearingOverlayBanner').classList.add('hidden');
+      if (bearingPolyline && fullMap) {
+        try { fullMap.removeLayer(bearingPolyline); } catch (e) {}
+        bearingPolyline = null;
+      }
+    }
+
+    function updateCrewBearingLine(list) {
+      var banner = document.getElementById('bearingOverlayBanner');
+      if (!state.trackedCrewId) {
+        if (banner) banner.classList.add('hidden');
+        return;
+      }
+      var pool = list || getCombinedCrew();
+      var target = pool.find(function (r) { return r.id === state.trackedCrewId; });
+      if (!target) {
+        stopTrackingCrewMember();
+        return;
+      }
+
+      var isImp = state.units === 'imperial';
+      var distM = calcHaversineMeters(state.lat, state.lon, target.lat, target.lon);
+      var elevM = (target.alt || state.altMeters) - state.altMeters;
+      var brg = calcBearingDeg(state.lat, state.lon, target.lat, target.lon);
+
+      var distStr = isImp ? (distM * 0.000621371).toFixed(2) + ' mi' : (distM / 1000).toFixed(2) + ' km';
+      var elevVal = isImp ? Math.round(elevM * 3.28084) : Math.round(elevM);
+      var elevStr = (elevVal >= 0 ? '+' : '') + elevVal + (isImp ? ' ft' : ' m');
+
+      banner.classList.remove('hidden');
+      document.getElementById('bearingOverlayText').textContent = target.name + ' • ' + distStr + ' ' + degToCardinal(brg) + ' (' + elevStr + ')';
+
+      if (fullMap && typeof L !== 'undefined') {
+        var pts = [[state.lat, state.lon], [target.lat, target.lon]];
+        try {
+          if (bearingPolyline) {
+            bearingPolyline.setLatLngs(pts);
+          } else {
+            bearingPolyline = L.polyline(pts, {
+              color: '#22c55e',
+              weight: 3,
+              dashArray: '8, 8',
+              opacity: 0.95
+            }).addTo(fullMap);
+          }
+        } catch (e) {}
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. LIVE MOUNTAIN WEATHER (OPEN-METEO WITH FALLBACK)
+    // -------------------------------------------------------------------------
+    function loadMountainWeather() {
+      var sub = document.getElementById('wxStatusSubtitle');
+      if (sub) sub.textContent = 'Syncing live alpine forecast...';
+
+      var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + state.lat.toFixed(4) +
+        '&longitude=' + state.lon.toFixed(4) +
+        '&current=temperature_2m,apparent_temperature,snowfall,snow_depth,wind_speed_10m,wind_direction_10m,wind_gusts_10m' +
+        '&hourly=freezing_level_height&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto';
+
+      fetch(url)
+        .then(function (res) {
+          if (!res.ok) throw new Error('Network');
+          return res.json();
+        })
+        .then(function (data) {
+          var c = data.current;
+          var isImp = state.units === 'imperial';
+          var temp = isImp ? Math.round(c.temperature_2m) + '°F' : Math.round((c.temperature_2m - 32) * 5 / 9) + '°C';
+          var feels = isImp ? Math.round(c.apparent_temperature) + '°F' : Math.round((c.apparent_temperature - 32) * 5 / 9) + '°C';
+          var wind = isImp ? Math.round(c.wind_speed_10m) : Math.round(c.wind_speed_10m * 1.60934);
+          var gust = isImp ? Math.round(c.wind_gusts_10m) + ' mph' : Math.round(c.wind_gusts_10m * 1.60934) + ' km/h';
+          var snow = isImp ? (c.snowfall || 0).toFixed(1) + ' in' : ((c.snowfall || 0) * 2.54).toFixed(1) + ' cm';
+          var depth = isImp ? Math.round((c.snow_depth || 0) * 39.37) + ' in' : Math.round((c.snow_depth || 0) * 100) + ' cm';
+          var fzM = (data.hourly && data.hourly.freezing_level_height && data.hourly.freezing_level_height[0]) || 1200;
+          var fzStr = isImp ? Math.round(fzM * 3.28084).toLocaleString() + ' ft' : Math.round(fzM).toLocaleString() + ' m';
+
+          document.getElementById('wxTemp').textContent = temp;
+          document.getElementById('wxFeelsLike').textContent = feels;
+          document.getElementById('wxWindSpd').textContent = wind;
+          document.getElementById('wxWindUnit').textContent = isImp ? 'mph' : 'km/h';
+          document.getElementById('wxWindGust').textContent = gust;
+          document.getElementById('wxWindDir').textContent = degToCardinal(c.wind_direction_10m || 220);
+          document.getElementById('wxSnowfall').textContent = snow;
+          document.getElementById('wxSnowDepth').textContent = depth;
+          document.getElementById('wxFreezeLvl').textContent = fzStr;
+          if (sub) sub.textContent = 'Live telemetry • Updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        })
+        .catch(function () {
+          if (sub) sub.textContent = 'Offline mode • Showing cached alpine baseline';
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. UI REFRESH, UNIT TOGGLE, GPX EXPORT & TAB SWITCHING
+    // -------------------------------------------------------------------------
+    function toggleUnits() {
+      state.units = state.units === 'imperial' ? 'metric' : 'imperial';
+      document.getElementById('unitBtn').textContent = state.units === 'imperial' ? 'MPH / FT' : 'KM/H / M';
+      refreshAllTelemetryUI();
+      renderRunsUI();
+      renderCrewUI();
+      loadMountainWeather();
+      showToast('Units: ' + (state.units === 'imperial' ? 'Imperial (MPH / FT)' : 'Metric (KM/H / M)'));
+    }
+
+    function formatSpeedVal(mps) {
+      return state.units === 'imperial' ? (mps * 2.23694).toFixed(1) : (mps * 3.6).toFixed(1);
+    }
+
+    function formatElevation(meters) {
+      var isImp = state.units === 'imperial';
+      var val = isImp ? Math.round(meters * 3.28084) : Math.round(meters);
+      return val.toLocaleString() + (isImp ? ' ft' : ' m');
+    }
+
+    function refreshAllTelemetryUI() {
+      var isImp = state.units === 'imperial';
+
+      document.getElementById('speedBigVal').textContent = formatSpeedVal(state.speedMps);
+      document.getElementById('speedBigUnit').textContent = isImp ? 'MPH' : 'KM/H';
+      document.getElementById('maxSpeedVal').textContent = formatSpeedVal(state.maxSpeedMps);
+
+      var avgMps = state.speedSamples.length > 0
+        ? state.speedSamples.reduce(function (a, b) { return a + b; }, 0) / state.speedSamples.length
+        : 0;
+      document.getElementById('avgSpeedVal').textContent = formatSpeedVal(avgMps);
+
+      document.querySelectorAll('.u-spd').forEach(function (el) { el.textContent = isImp ? 'mph' : 'km/h'; });
+      document.querySelectorAll('.u-alt').forEach(function (el) { el.textContent = isImp ? 'ft' : 'm'; });
+      document.querySelectorAll('.u-dist').forEach(function (el) { el.textContent = isImp ? 'mi' : 'km'; });
+
+      var barPct = Math.min(100, Math.round((state.speedMps / 24.5) * 100));
+      document.getElementById('speedBarFill').style.width = barPct + '%';
+      document.getElementById('headingVal').textContent = Math.round(state.headingDeg) + '° ' + degToCardinal(state.headingDeg);
+
+      // Pitch & Difficulty Rating
+      var deg = state.pitchDeg;
+      document.getElementById('pitchDegVal').textContent = deg;
+      document.getElementById('pitchPctVal').textContent = Math.round(Math.tan((deg * Math.PI) / 180) * 100);
+
+      var pill = document.getElementById('trailRatingPill');
+      var shape = document.getElementById('trailRatingShape');
+      var rText = document.getElementById('trailRatingText');
+      if (deg >= 26) {
+        pill.className = 'px-2.5 py-1 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-400 text-[11px] font-black tracking-wide flex items-center gap-1.5';
+        shape.className = 'w-2.5 h-2.5 rotate-45 bg-rose-500 inline-block';
+        rText.textContent = deg >= 35 ? 'DOUBLE BLACK' : 'BLACK DIAMOND';
+      } else if (deg >= 15) {
+        pill.className = 'px-2.5 py-1 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-400 text-[11px] font-black tracking-wide flex items-center gap-1.5';
+        shape.className = 'w-2.5 h-2.5 rounded-sm bg-sky-400 inline-block';
+        rText.textContent = 'BLUE SQUARE';
+      } else {
+        pill.className = 'px-2.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 text-[11px] font-black tracking-wide flex items-center gap-1.5';
+        shape.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block';
+        rText.textContent = 'GREEN CIRCLE';
+      }
+
+      // Altitude & Vert
+      var altNum = isImp ? Math.round(state.altMeters * 3.28084) : Math.round(state.altMeters);
+      document.getElementById('altVal').textContent = altNum.toLocaleString();
+      document.getElementById('peakAltVal').textContent = formatElevation(state.peakAltMeters);
+
+      var totVert = isImp ? Math.round(state.totalVertMeters * 3.28084) : Math.round(state.totalVertMeters);
+      var rVert = isImp ? Math.round(state.runVertMeters * 3.28084) : Math.round(state.runVertMeters);
+      document.getElementById('totalVertVal').textContent = totVert.toLocaleString();
+      document.getElementById('runVertVal').textContent = rVert.toLocaleString();
+
+      // Distance & Runs
+      var distNum = isImp ? (state.totalDistMeters * 0.000621371).toFixed(2) : (state.totalDistMeters / 1000).toFixed(2);
+      document.getElementById('distVal').textContent = distNum;
+      document.getElementById('runsLoggedCount').textContent = state.runs.length;
+      document.getElementById('activeRunNum').textContent = 'Run #' + (state.runs.length + 1);
+
+      // Ride Mode Pill
+      var modePill = document.getElementById('rideStatePill');
+      var modeDot = document.getElementById('rideStateDot');
+      var modeTxt = document.getElementById('rideStateText');
+      if (state.rideMode === 'DESCENDING') {
+        modePill.className = 'px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-300 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5';
+        modeDot.className = 'w-2 h-2 rounded-full bg-sky-400 animate-ping';
+        modeTxt.textContent = 'CARVING RUN';
+      } else if (state.rideMode === 'LIFT') {
+        modePill.className = 'px-2.5 py-1 rounded-lg bg-purple-500/20 border border-purple-400/50 text-purple-300 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5';
+        modeDot.className = 'w-2 h-2 rounded-full bg-purple-400';
+        modeTxt.textContent = 'CHAIRLIFT';
+      } else {
+        modePill.className = 'px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5';
+        modeDot.className = 'w-2 h-2 rounded-full bg-slate-400';
+        modeTxt.textContent = 'IDLE / LODGE';
+      }
+
+      // Coordinates & Logbook Totals
+      var latD = state.lat >= 0 ? 'N' : 'S';
+      var lonD = state.lon >= 0 ? 'E' : 'W';
+      var coordStr = Math.abs(state.lat).toFixed(4) + '° ' + latD + ', ' + Math.abs(state.lon).toFixed(4) + '° ' + lonD;
+      document.getElementById('mapCoordText').textContent = coordStr;
+      document.getElementById('mapAccBadge').textContent = '±' + Math.round(state.accuracyMeters) + 'm';
+      document.getElementById('sosGpsCoords').textContent = coordStr;
+      document.getElementById('sosGpsAlt').textContent = 'Elevation: ' + formatElevation(state.altMeters);
+
+      document.getElementById('logTotalRuns').textContent = state.runs.length;
+      document.getElementById('logTotalVert').textContent = totVert.toLocaleString() + (isImp ? ' ft' : ' m');
+      document.getElementById('logTopSpeed').textContent = formatSpeedVal(state.maxSpeedMps) + (isImp ? ' mph' : ' km/h');
+    }
+
+    function updateStartStopBtn() {
+      var btn = document.getElementById('startStopBtn');
+      if (state.tracking) {
+        btn.className = 'col-span-8 h-16 rounded-2xl bg-gradient-to-r from-orange-400 to-amber-500 text-slate-950 font-black text-base sm:text-lg tracking-wide shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 active:scale-[0.98] transition';
+        btn.innerHTML = '<svg class="w-6 h-6 fill-slate-950" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg><span>PAUSE RIDE</span>';
+      } else {
+        btn.className = 'col-span-8 h-16 rounded-2xl bg-gradient-to-r from-sky-400 to-blue-500 text-slate-950 font-black text-base sm:text-lg tracking-wide shadow-lg shadow-sky-500/25 flex items-center justify-center gap-2 active:scale-[0.98] transition';
+        btn.innerHTML = '<svg class="w-6 h-6 fill-slate-950" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg><span>START RIDE</span>';
+      }
+    }
+
+    function renderRunsUI() {
+      var container = document.getElementById('runsListContainer');
+      if (!container) return;
+      var isImp = state.units === 'imperial';
+
+      if (state.runs.length === 0) {
+        container.innerHTML = '<div class="bg-[#0f172a] border border-slate-800 rounded-3xl p-7 text-center space-y-1.5">' +
+          '<div class="text-sm font-black text-white">No Runs Logged Yet</div>' +
+          '<p class="text-xs text-slate-400">Tap <strong>Start Ride</strong> on the mountain or <strong>Simulate Run</strong> on the Live tab to record your first run.</p>' +
+          '</div>';
+        return;
+      }
+
+      container.innerHTML = state.runs.map(function (r) {
+        var vert = isImp ? Math.round(r.vertMeters * 3.28084).toLocaleString() + ' ft' : r.vertMeters.toLocaleString() + ' m';
+        var dist = isImp ? (r.distMeters * 0.000621371).toFixed(2) + ' mi' : (r.distMeters / 1000).toFixed(2) + ' km';
+        var topSpd = formatSpeedVal(r.maxSpeedMps) + (isImp ? ' mph' : ' km/h');
+        var timeStr = new Date(r.startTs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        var mins = Math.floor(r.durationSec / 60);
+        var secs = r.durationSec % 60;
+
+        return '<div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-3.5 space-y-2">' +
+          '<div class="flex items-center justify-between">' +
+            '<div class="flex items-center gap-2">' +
+              '<span class="px-2.5 py-0.5 rounded-lg bg-sky-500/20 text-sky-300 font-mono font-black text-xs">RUN #' + r.id + '</span>' +
+              '<span class="text-xs font-bold text-slate-400">' + timeStr + ' • ' + mins + 'm ' + secs + 's</span>' +
+            '</div>' +
+            '<span class="text-xs font-black text-orange-400">' + r.avgPitchDeg + '° avg pitch</span>' +
+          '</div>' +
+          '<div class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800/80 text-xs">' +
+            '<div><span class="text-slate-400 block text-[10px] uppercase font-bold">Vert Drop</span><strong class="font-mono text-white">' + vert + '</strong></div>' +
+            '<div><span class="text-slate-400 block text-[10px] uppercase font-bold">Top Speed</span><strong class="font-mono text-sky-400">' + topSpd + '</strong></div>' +
+            '<div><span class="text-slate-400 block text-[10px] uppercase font-bold">Distance</span><strong class="font-mono text-emerald-400">' + dist + '</strong></div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    function downloadGPXFile() {
+      if (state.points.length === 0) {
+        showToast('No GPS points recorded yet to export');
+        return;
+      }
+      var ptsXml = state.points.map(function (p) {
+        return '      <trkpt lat="' + p.lat.toFixed(6) + '" lon="' + p.lon.toFixed(6) + '"><ele>' + p.alt.toFixed(1) + '</ele><time>' + new Date(p.ts).toISOString() + '</time></trkpt>';
+      }).join('\n');
+
+      var gpx = '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<gpx version="1.1" creator="SHREDLINE Snowboarding App" xmlns="http://www.topografix.com/GPX/1/1">\n' +
+        '  <trk><name>SHREDLINE Session</name><trkseg>\n' + ptsXml + '\n  </trkseg></trk>\n</gpx>';
+
+      try {
+        var blob = new Blob([gpx], { type: 'application/gpx+xml' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'shredline-runs.gpx';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('GPX file exported!');
+      } catch (e) {
+        showToast('GPX ready');
+      }
+    }
+
+    function switchTab(tabName) {
+      ['live', 'map', 'crew', 'runs', 'mtn'].forEach(function (name) {
+        var sec = document.getElementById('view-' + name);
+        var btn = document.getElementById('tabBtn-' + name);
+        if (sec) sec.classList.add('hidden');
+        if (btn) {
+          btn.classList.remove('text-sky-400', 'font-black');
+          btn.classList.add('text-slate-400', 'font-bold');
+        }
+      });
+
+      var activeSec = document.getElementById('view-' + tabName);
+      var activeBtn = document.getElementById('tabBtn-' + tabName);
+      if (activeSec) activeSec.classList.remove('hidden');
+      if (activeBtn) {
+        activeBtn.classList.remove('text-slate-400', 'font-bold');
+        activeBtn.classList.add('text-sky-400', 'font-black');
+      }
+
+      if (tabName === 'map' && fullMap) {
+        setTimeout(function () {
+          try {
+            fullMap.invalidateSize();
+            fullMap.setView([state.lat, state.lon], fullMap.getZoom());
+            renderCrewUI();
+          } catch (e) {}
+        }, 60);
+      } else if (tabName === 'live' && miniMap) {
+        setTimeout(function () {
+          try { miniMap.invalidateSize(); } catch (e) {}
+        }, 60);
+      } else if (tabName === 'crew') {
+        renderCrewUI();
+      } else if (tabName === 'runs') {
+        renderRunsUI();
+      }
+    }
+
+    function shareExactGPSPin() {
+      var latD = state.lat >= 0 ? 'N' : 'S';
+      var lonD = state.lon >= 0 ? 'E' : 'W';
+      var coords = Math.abs(state.lat).toFixed(5) + '° ' + latD + ', ' + Math.abs(state.lon).toFixed(5) + '° ' + lonD;
+      var msg = '🏂 SHREDLINE Mountain Pin:\nGPS: ' + coords + '\nAltitude: ' + formatElevation(state.altMeters) +
+        '\nMap: https://maps.google.com/?q=' + state.lat.toFixed(5) + ',' + state.lon.toFixed(5);
+
+      if (navigator.share) {
+        navigator.share({ title: 'My Mountain GPS Pin', text: msg }).catch(function () {});
+        return;
+      }
+
+      var ta = document.createElement('textarea');
+      ta.value = msg;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      showToast('Exact GPS & altitude pin copied to clipboard!');
+    }
+
+    function toggleSOSModal() {
+      document.getElementById('sosScreenOverlay').classList.toggle('hidden');
+    }
+
+    function openInstallModal() {
+      document.getElementById('installGuideModal').classList.remove('hidden');
+    }
+
+    function closeInstallModal() {
+      document.getElementById('installGuideModal').classList.add('hidden');
+    }
+
+    function showClearPrompt() {
+      document.getElementById('clearPromptBox').classList.remove('hidden');
+    }
+
+    function hideClearPrompt() {
+      document.getElementById('clearPromptBox').classList.add('hidden');
+    }
+
+    function clearAllRuns() {
+      state.runs = [];
+      state.points = [];
+      state.totalVertMeters = 0;
+      state.runVertMeters = 0;
+      state.totalDistMeters = 0;
+      state.maxSpeedMps = 0;
+      state.speedSamples = [];
+      state.rideSeconds = 0;
+      state.liftSeconds = 0;
+      miniLines.forEach(function (l) { try { miniMap.removeLayer(l); } catch (e) {} });
+      fullLines.forEach(function (l) { try { fullMap.removeLayer(l); } catch (e) {} });
+      miniLines = [];
+      fullLines = [];
+      saveToStorage();
+      renderRunsUI();
+      refreshAllTelemetryUI();
+      hideClearPrompt();
+      showToast('All logged runs cleared');
+    }
+
+    function updateGpsIndicator(color, label) {
+      var dot = document.getElementById('gpsDot');
+      var txt = document.getElementById('gpsStatusLabel');
+      var mapColor = { emerald: 'bg-emerald-400', amber: 'bg-amber-400', rose: 'bg-rose-500' };
+      if (dot) dot.className = 'w-2 h-2 rounded-full shrink-0 ' + (mapColor[color] || 'bg-amber-400');
+      if (txt) txt.textContent = label;
+    }
+
+    var toastTimerId = null;
+    function showToast(msg) {
+      var box = document.getElementById('toastBox');
+      var txt = document.getElementById('toastText');
+      if (!box || !txt) return;
+      txt.textContent = msg;
+      box.classList.remove('opacity-0', '-translate-y-2');
+      box.classList.add('opacity-100', 'translate-y-0');
+      if (toastTimerId) clearTimeout(toastTimerId);
+      toastTimerId = setTimeout(function () {
+        box.classList.remove('opacity-100', 'translate-y-0');
+        box.classList.add('opacity-0', '-translate-y-2');
+      }, 2800);
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. MATH & STRING UTILITIES
+    // -------------------------------------------------------------------------
+    function calcHaversineMeters(lat1, lon1, lat2, lon2) {
+      var R = 6371000;
+      var toRad = function (d) { return (d * Math.PI) / 180; };
+      var dLat = toRad(lat2 - lat1);
+      var dLon = toRad(lon2 - lon1);
+      var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+              Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function calcBearingDeg(lat1, lon1, lat2, lon2) {
+      var toRad = function (d) { return (d * Math.PI) / 180; };
+      var toDeg = function (r) { return (r * 180) / Math.PI; };
+      var dLon = toRad(lon2 - lon1);
+      var y = Math.sin(dLon) * Math.cos(toRad(lat2));
+      var x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+              Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+      return (Math.round(toDeg(Math.atan2(y, x))) + 360) % 360;
+    }
+
+    function degToCardinal(deg) {
+      var dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      return dirs[Math.round(((deg % 360) / 45)) % 8];
+    }
+
+    function pad2(n) {
+      return n < 10 ? '0' + n : '' + n;
+    }
+
+    function formatHMS(sec) {
+      var h = Math.floor(sec / 3600);
+      var m = Math.floor((sec % 3600) / 60);
+      var s = sec % 60;
+      return pad2(h) + ':' + pad2(m) + ':' + pad2(s);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+  </script>
+</body>
+</html>
+```
